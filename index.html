@@ -640,11 +640,124 @@
       const cleanEn = rawEn.replace(/\s*\([^)]*\)\s*$/, '').trim();
       return {
         zh: term,
+        zhTitle: page.title || term,
         en: cleanEn,
         desc: page.description || '',
         extract: page.extract || '',
         source: 'Wikipedia'
       };
+    }
+
+    // Parse "孫悟空 (七龍珠)" -> { main: "孫悟空", context: "七龍珠" }
+    function parseWikiTitleParts(title) {
+      const m = title.match(/^(.+?)\s*[（(]([^）)]+)[）)]$/);
+      if (m) return { main: m[1].trim(), context: m[2].trim() };
+      return { main: title.trim(), context: '' };
+    }
+
+    // Full-text Wikipedia search with context disambiguation (e.g. "七龍珠孫悟空" -> "孫悟空 (七龍珠)" -> "Goku")
+    async function searchWikipediaFullText(query) {
+      const cleanQ = query.replace(/\s+/g, '');
+      const url =
+        `https://zh.wikipedia.org/w/api.php?action=query` +
+        `&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=6` +
+        `&prop=langlinks|description|extracts&exintro=1&explaintext=1&exsentences=1` +
+        `&lllang=en&format=json&origin=*`;
+      const res = await fetchWithTimeout(url, {}, 4200);
+      if (!res.ok) throw new Error('Wiki search HTTP ' + res.status);
+      const data = await res.json();
+      const pages = Object.values(data?.query?.pages || {})
+        .filter(p => p.langlinks && p.langlinks[0])
+        .sort((a, b) => (a.index || 99) - (b.index || 99));
+
+      const matched = [];
+      for (const page of pages) {
+        const rawEn = page.langlinks[0]['*'];
+        const cleanEn = rawEn.replace(/\s*\([^)]*\)\s*$/, '').trim();
+        if (!cleanEn || /^List of /i.test(cleanEn) || /disambiguation/i.test(rawEn) || /disambiguation/i.test(page.description || '')) {
+          continue;
+        }
+        const { main, context } = parseWikiTitleParts(page.title || '');
+        const extract = page.extract || '';
+
+        // Case 1: Exact parenthetical disambiguation match (e.g. query "七龍珠孫悟空" matches "孫悟空 (七龍珠)")
+        if (main.length >= 2 && context.length >= 2 && cleanQ.includes(main) && cleanQ.includes(context)) {
+          matched.push({
+            zh: query,
+            zhTitle: page.title,
+            en: cleanEn,
+            contextZh: context,
+            mainZh: main,
+            desc: page.description || '',
+            extract,
+            source: 'Wikipedia 語境比對',
+            score: 100 - (page.index || 0)
+          });
+          continue;
+        }
+
+        // Case 2: Compound entity where part of title (len>=2) is in query AND remaining query appears in extract
+        // e.g. "海賊王魯夫" -> "蒙其·D·魯夫" (extract mentions 海賊王), "火影忍者鳴人" -> "漩渦鳴人"
+        const mainParts = main.split(/[·・\s\-]/).filter(p => p.length >= 2);
+        const hitPart = mainParts.find(p => cleanQ.includes(p)) || (main.length >= 2 && cleanQ.includes(main) ? main : '');
+        if (hitPart) {
+          const remainder = cleanQ.replace(hitPart, '').replace(/^的|的$/g, '').trim();
+          if (remainder.length >= 2 && (extract.includes(remainder) || (page.title || '').includes(remainder))) {
+            matched.push({
+              zh: query,
+              zhTitle: page.title,
+              en: cleanEn,
+              contextZh: remainder,
+              mainZh: hitPart,
+              desc: page.description || '',
+              extract,
+              source: 'Wikipedia 語境比對',
+              score: 85 - (page.index || 0)
+            });
+          }
+        }
+      }
+
+      matched.sort((a, b) => b.score - a.score);
+      return matched;
+    }
+
+    // Sentence-level cross-entity disambiguation (e.g. "七龍珠" + "孫悟空" -> check "孫悟空 (七龍珠)" -> "Goku")
+    async function disambiguateSentenceTerms(matchedTerms) {
+      if (matchedTerms.length < 2) return matchedTerms;
+      const top = matchedTerms.slice(0, 8);
+      const probes = [];
+      const probeMeta = new Map();
+
+      for (let i = 0; i < top.length; i++) {
+        for (let j = 0; j < top.length; j++) {
+          if (i === j) continue;
+          const combo = `${top[i].zh} (${top[j].zh})`;
+          probes.push(combo);
+          probeMeta.set(combo, { targetZh: top[i].zh, contextZh: top[j].zh });
+        }
+      }
+      if (!probes.length) return matchedTerms;
+
+      try {
+        const hits = await batchLookupWikipedia(probes.slice(0, 40));
+        if (!hits.length) return matchedTerms;
+        const overrides = new Map();
+        for (const h of hits) {
+          const meta = probeMeta.get(h.zh);
+          if (meta && !overrides.has(meta.targetZh)) {
+            overrides.set(meta.targetZh, {
+              zh: meta.targetZh,
+              en: h.en,
+              desc: h.desc || `${meta.contextZh} context`,
+              source: 'Wikipedia 消歧'
+            });
+          }
+        }
+        return matchedTerms.map(t => overrides.get(t.zh) || t);
+      } catch {
+        return matchedTerms;
+      }
     }
 
     function selectNonOverlappingTerms(text, hits) {
@@ -884,34 +997,74 @@
       entityDescBox.textContent = '';
       grammarBadge.classList.add('hidden');
 
-      // --- PATH A: Short Single Term ---
+      // --- PATH A: Short Single Term / Compound Entity (e.g. "七龍珠孫悟空", "特斯拉") ---
       if (enableOnlineMatch && isShortSingleTerm(rawText)) {
-        statusMessage.textContent = '正在並行連網搜尋維基百科與 Wikidata...';
+        statusMessage.textContent = '正在並行連網搜尋維基百科（精準＋語境）與 Wikidata...';
         matchedPanel.classList.add('hidden');
 
-        const [wikiRes, wdRes, mtRes] = await Promise.allSettled([
+        const [wikiRes, wikiSearchRes, wdRes, mtRes] = await Promise.allSettled([
           lookupWikipediaSingle(rawText),
+          searchWikipediaFullText(rawText),
           searchWikidataEntities(rawText),
           translateWithGoogle(rawText).catch(() => translateWithMyMemory(rawText))
         ]);
         if (requestId !== activeRequestId) return;
 
         const wikiHit = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
+        const wikiSearchHits = wikiSearchRes.status === 'fulfilled' ? wikiSearchRes.value : [];
         const wdHits = wdRes.status === 'fulfilled' ? wdRes.value : [];
         const mtOut = mtRes.status === 'fulfilled' ? mtRes.value : null;
 
         const allCandidates = [];
         const seenEn = new Set();
-        if (wikiHit && wikiHit.en) {
-          seenEn.add(wikiHit.en.toLowerCase());
-          allCandidates.push(wikiHit);
-        }
-        for (const item of wdHits) {
-          const k = item.en.toLowerCase();
+        const pushCandidate = (cand) => {
+          if (!cand || !cand.en) return;
+          const k = cand.en.toLowerCase();
           if (!seenEn.has(k)) {
             seenEn.add(k);
-            allCandidates.push(item);
+            allCandidates.push(cand);
           }
+        };
+
+        // 1. Exact Wikipedia article hit
+        if (wikiHit && wikiHit.en) {
+          pushCandidate(wikiHit);
+        }
+
+        // 2. Context-disambiguated compound entity hit (e.g. "七龍珠孫悟空" -> "孫悟空 (七龍珠)" -> "Dragon Ball's Goku" + "Goku")
+        if (!wikiHit && wikiSearchHits.length > 0) {
+          const topHit = wikiSearchHits[0];
+          if (topHit.contextZh) {
+            try {
+              const ctxWiki = await lookupWikipediaSingle(topHit.contextZh);
+              if (requestId !== activeRequestId) return;
+              if (ctxWiki && ctxWiki.en && !topHit.en.toLowerCase().includes(ctxWiki.en.toLowerCase())) {
+                const possessive = /s$/i.test(ctxWiki.en) ? `${ctxWiki.en}'` : `${ctxWiki.en}'s`;
+                pushCandidate({
+                  zh: rawText,
+                  en: `${possessive} ${topHit.en}`,
+                  desc: topHit.desc || `${topHit.zhTitle}（含作品／脈絡）`,
+                  extract: topHit.extract,
+                  source: '語境消歧（推薦）'
+                });
+                pushCandidate({
+                  zh: rawText,
+                  en: `${topHit.en} (${ctxWiki.en})`,
+                  desc: topHit.desc || `${topHit.zhTitle}`,
+                  extract: topHit.extract,
+                  source: 'Wikipedia 語境比對'
+                });
+              }
+            } catch {}
+          }
+          for (const h of wikiSearchHits) {
+            pushCandidate(h);
+          }
+        }
+
+        // 3. Wikidata entities
+        for (const item of wdHits) {
+          pushCandidate(item);
         }
 
         const elapsed = Math.round(performance.now() - startTime);
@@ -956,6 +1109,11 @@
             const hits = await batchLookupWikipedia(candidates);
             if (requestId !== activeRequestId) return;
             matchedTerms = selectNonOverlappingTerms(rawText, hits);
+            // Cross-disambiguate multi-entity sentences (e.g. "七龍珠" + "孫悟空" -> "Goku")
+            if (matchedTerms.length >= 2) {
+              matchedTerms = await disambiguateSentenceTerms(matchedTerms);
+              if (requestId !== activeRequestId) return;
+            }
           } catch {
             matchedTerms = [];
           }
