@@ -626,7 +626,7 @@
     async function lookupWikipediaSingle(term) {
       const url =
         `https://zh.wikipedia.org/w/api.php?action=query` +
-        `&titles=${encodeURIComponent(term)}&redirects=1&converttitles=1` +
+        `&titles=${encodeURIComponent(term)}&redirects=1&converttitles=1&variant=zh-tw` +
         `&prop=langlinks|extracts|description&exintro=1&explaintext=1&exsentences=1` +
         `&lllang=en&format=json&origin=*`;
       const res = await fetchWithTimeout(url, {}, 4000);
@@ -655,15 +655,24 @@
       return { main: title.trim(), context: '' };
     }
 
-    // Full-text Wikipedia search with context disambiguation (e.g. "七龍珠孫悟空" -> "孫悟空 (七龍珠)" -> "Goku")
+    // Full-text Wikipedia search with context disambiguation & zh-tw/zh-cn variant matching
+    // (e.g. "七龍珠孫悟空" -> matches varianttitle "孫悟空 (七龍珠)" / "孙悟空 (龙珠)" -> "Goku")
     async function searchWikipediaFullText(query) {
       const cleanQ = query.replace(/\s+/g, '');
+      // Segment query with spaces so CirrusSearch matches compound terms cleanly (e.g. "七龍珠 孫悟空")
+      let spacedQuery = query.trim();
+      if (segmenter && !/\s/.test(spacedQuery)) {
+        const segs = Array.from(segmenter.segment(spacedQuery)).map(s => s.segment.trim()).filter(Boolean);
+        if (segs.length >= 2) spacedQuery = segs.join(' ');
+      }
+
       const url =
         `https://zh.wikipedia.org/w/api.php?action=query` +
-        `&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=6` +
-        `&prop=langlinks|description|extracts&exintro=1&explaintext=1&exsentences=1` +
-        `&lllang=en&format=json&origin=*`;
-      const res = await fetchWithTimeout(url, {}, 4200);
+        `&generator=search&gsrsearch=${encodeURIComponent(spacedQuery)}&gsrlimit=6` +
+        `&prop=langlinks|description|extracts|info&inprop=varianttitles` +
+        `&variant=zh-tw&exintro=1&explaintext=1&exsentences=1&exlimit=max` +
+        `&lllang=en&lllimit=max&format=json&origin=*`;
+      const res = await fetchWithTimeout(url, {}, 4500);
       if (!res.ok) throw new Error('Wiki search HTTP ' + res.status);
       const data = await res.json();
       const pages = Object.values(data?.query?.pages || {})
@@ -677,44 +686,60 @@
         if (!cleanEn || /^List of /i.test(cleanEn) || /disambiguation/i.test(rawEn) || /disambiguation/i.test(page.description || '')) {
           continue;
         }
-        const { main, context } = parseWikiTitleParts(page.title || '');
+
+        // Collect all Chinese variant titles (zh-tw, zh-hk, zh-cn, canonical)
+        const vt = page.varianttitles || {};
+        const candidateTitles = Array.from(new Set([
+          vt['zh-tw'], vt['zh-hk'], vt['zh-hant'], vt['zh-cn'], vt['zh-hans'], page.title
+        ].filter(Boolean)));
+        const displayZhTitle = vt['zh-tw'] || vt['zh-hant'] || page.title || '';
         const extract = page.extract || '';
 
-        // Case 1: Exact parenthetical disambiguation match (e.g. query "七龍珠孫悟空" matches "孫悟空 (七龍珠)")
-        if (main.length >= 2 && context.length >= 2 && cleanQ.includes(main) && cleanQ.includes(context)) {
-          matched.push({
-            zh: query,
-            zhTitle: page.title,
-            en: cleanEn,
-            contextZh: context,
-            mainZh: main,
-            desc: page.description || '',
-            extract,
-            source: 'Wikipedia 語境比對',
-            score: 100 - (page.index || 0)
-          });
-          continue;
-        }
+        let bestForPage = null;
+        for (const t of candidateTitles) {
+          const { main, context } = parseWikiTitleParts(t);
 
-        // Case 2: Compound entity where part of title (len>=2) is in query AND remaining query appears in extract
-        // e.g. "海賊王魯夫" -> "蒙其·D·魯夫" (extract mentions 海賊王), "火影忍者鳴人" -> "漩渦鳴人"
-        const mainParts = main.split(/[·・\s\-]/).filter(p => p.length >= 2);
-        const hitPart = mainParts.find(p => cleanQ.includes(p)) || (main.length >= 2 && cleanQ.includes(main) ? main : '');
-        if (hitPart) {
-          const remainder = cleanQ.replace(hitPart, '').replace(/^的|的$/g, '').trim();
-          if (remainder.length >= 2 && (extract.includes(remainder) || (page.title || '').includes(remainder))) {
-            matched.push({
+          // Case 1: Parenthetical disambiguation match (e.g. "七龍珠孫悟空" matches "孫悟空 (七龍珠)" or "孫悟空 (龍珠)")
+          if (main.length >= 2 && context.length >= 2 && cleanQ.includes(main) && cleanQ.includes(context)) {
+            const remainderCtx = cleanQ.replace(main, '').replace(/^的|的$/g, '').trim() || context;
+            bestForPage = {
               zh: query,
-              zhTitle: page.title,
+              zhTitle: displayZhTitle,
               en: cleanEn,
-              contextZh: remainder,
-              mainZh: hitPart,
+              contextZh: remainderCtx,
+              mainZh: main,
               desc: page.description || '',
               extract,
               source: 'Wikipedia 語境比對',
-              score: 85 - (page.index || 0)
-            });
+              score: 100 - (page.index || 0)
+            };
+            break;
           }
+
+          // Case 2: Compound entity where part of title (len>=2) is in query AND remaining query appears in extract/title
+          // e.g. "海賊王魯夫" -> "蒙其·D·魯夫", "火影忍者鳴人" -> "漩渦鳴人"
+          const mainParts = main.split(/[·・\s\-]/).filter(p => p.length >= 2);
+          const hitPart = mainParts.find(p => cleanQ.includes(p)) || (main.length >= 2 && cleanQ.includes(main) ? main : '');
+          if (hitPart && !bestForPage) {
+            const remainder = cleanQ.replace(hitPart, '').replace(/^的|的$/g, '').trim();
+            if (remainder.length >= 2 && (extract.includes(remainder) || t.includes(remainder) || displayZhTitle.includes(remainder))) {
+              bestForPage = {
+                zh: query,
+                zhTitle: displayZhTitle,
+                en: cleanEn,
+                contextZh: remainder,
+                mainZh: hitPart,
+                desc: page.description || '',
+                extract,
+                source: 'Wikipedia 語境比對',
+                score: 85 - (page.index || 0)
+              };
+            }
+          }
+        }
+
+        if (bestForPage) {
+          matched.push(bestForPage);
         }
       }
 
