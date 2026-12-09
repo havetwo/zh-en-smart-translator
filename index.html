@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="精準中英翻譯" />
+  <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
+  <title>線上即時中英翻譯 · 連網專有名詞比對與文法優化</title>
+  <meta name="description" content="不依賴內建詞庫，即時連網搜尋維基百科與 Wikidata 快速比對人名與專業術語，並確保英文句子與文章符合正確文法。" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --placeholder: #94a3b8;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #f1f5f9;
+      --secondary-foreground: #334155;
+      --success: #16a34a;
+      --error: #dc2626;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --background: #0b1120;
+        --card: #111827;
+        --border: #1f2937;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --placeholder: #64748b;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --secondary: #1e293b;
+        --secondary-foreground: #cbd5e1;
+        --success: #22c55e;
+        --error: #f87171;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --background: #0b1120;
+      --card: #111827;
+      --border: #1f2937;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --placeholder: #64748b;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --secondary: #1e293b;
+      --secondary-foreground: #cbd5e1;
+      --success: #22c55e;
+      --error: #f87171;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background-color: var(--background);
+      color: var(--foreground);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .term-highlight {
+      background-color: color-mix(in srgb, var(--primary) 16%, transparent);
+      border-bottom: 1.5px solid color-mix(in srgb, var(--primary) 65%, transparent);
+      border-radius: 3px;
+      padding: 0 2px;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+    .term-highlight:hover {
+      background-color: color-mix(in srgb, var(--primary) 28%, transparent);
+    }
+    .shimmer {
+      background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--muted-foreground) 12%, transparent) 25%,
+        color-mix(in srgb, var(--muted-foreground) 24%, transparent) 50%,
+        color-mix(in srgb, var(--muted-foreground) 12%, transparent) 75%
+      );
+      background-size: 200% 100%;
+      animation: shimmerMove 1.2s infinite;
+    }
+    @keyframes shimmerMove {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    textarea:focus, input:focus, select:focus { outline: none; }
+  </style>
+</head>
+<body class="antialiased">
+  <div class="max-w-5xl mx-auto px-3.5 sm:px-6 py-4 sm:py-7 space-y-4 sm:space-y-5">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
+      <div class="min-w-0">
+        <h1 class="text-lg sm:text-xl font-semibold tracking-tight text-[var(--foreground)]">
+          連網即時中英翻譯
+        </h1>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">
+          即時連網比對人名與專業名詞，並自動進行英文文法潤飾與檢查
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="engine-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">
+          <span id="engine-dot" class="w-2 h-2 rounded-full bg-[var(--success)]"></span>
+          <span id="engine-label">連網比對 + 文法優化</span>
+        </span>
+        <button id="theme-toggle-btn" type="button" class="inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] transition-colors cursor-pointer" title="切換深淺主題">
+          主題
+        </button>
+        <button id="open-settings-btn" type="button" class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] transition-colors cursor-pointer">
+          引擎設定
+        </button>
+      </div>
+    </header>
+
+    <!-- Quick Test Bar -->
+    <section aria-label="快速測試" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+      <span class="text-xs text-[var(--muted-foreground)] shrink-0">測試範例：</span>
+      <button type="button" class="preset-btn shrink-0 px-2.5 py-1.5 rounded-md text-xs bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] transition-colors cursor-pointer" data-preset="tech">
+        科技人名＋企業
+      </button>
+      <button type="button" class="preset-btn shrink-0 px-2.5 py-1.5 rounded-md text-xs bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] transition-colors cursor-pointer" data-preset="ai">
+        AI 專業文章
+      </button>
+      <button type="button" class="preset-btn shrink-0 px-2.5 py-1.5 rounded-md text-xs bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] transition-colors cursor-pointer" data-preset="medical">
+        醫學與生物
+      </button>
+      <button type="button" class="preset-btn shrink-0 px-2.5 py-1.5 rounded-md text-xs bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] transition-colors cursor-pointer" data-preset="culture">
+        名人與作品
+      </button>
+      <button type="button" class="preset-btn shrink-0 px-2.5 py-1.5 rounded-md text-xs bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] transition-colors cursor-pointer" data-preset="single">
+        單詞多候選比對
+      </button>
+    </section>
+
+    <!-- Main Translation Workspace -->
+    <main class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- Left: Chinese Input -->
+      <section class="flex flex-col bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[var(--border)]">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-[var(--foreground)]">中文輸入</span>
+            <span class="text-xs text-[var(--muted-foreground)]">單詞、句子或文章</span>
+          </div>
+          <button id="clear-btn" type="button" class="text-xs px-2.5 py-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer">
+            清除
+          </button>
+        </div>
+
+        <div class="relative flex-1">
+          <textarea
+            id="source-input"
+            rows="6"
+            placeholder="輸入中文詞彙、句子或文章，系統將立即連網比對專有名詞並翻譯成流暢、符合文法的英文..."
+            class="w-full h-full min-h-[165px] sm:min-h-[200px] p-4 bg-transparent text-[var(--foreground)] placeholder:text-[var(--placeholder)] text-base leading-relaxed resize-y"
+            spellcheck="false"
+          ></textarea>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-[var(--border)] bg-[var(--secondary)]/30 text-xs text-[var(--muted-foreground)]">
+          <div class="flex items-center gap-3">
+            <span id="char-count" class="tabular-nums">0 字</span>
+            <span id="cache-indicator" class="hidden text-[var(--muted-foreground)]"></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="online-match-toggle" type="checkbox" checked class="accent-[var(--primary)] rounded cursor-pointer" />
+              <span>專有名詞比對</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="grammar-check-toggle" type="checkbox" checked class="accent-[var(--primary)] rounded cursor-pointer" />
+              <span>文法檢查</span>
+            </label>
+            <button id="translate-now-btn" type="button" class="px-3.5 py-1.5 rounded-md text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition-opacity cursor-pointer">
+              立即翻譯
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: English Output -->
+      <section class="flex flex-col bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[var(--border)]">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs font-semibold text-[var(--foreground)]">English 譯文</span>
+            <span id="result-source-tag" class="hidden text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--muted-foreground)]"></span>
+            <span id="grammar-badge" class="hidden text-xs px-2 py-0.5 rounded-full bg-[var(--success)]/15 text-[var(--success)] font-medium"></span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="speak-btn" type="button" disabled class="text-xs px-2.5 py-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:opacity-40 transition-colors cursor-pointer">
+              朗讀
+            </button>
+            <button id="copy-btn" type="button" disabled class="text-xs px-2.5 py-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:opacity-40 transition-colors cursor-pointer">
+              複製
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 min-h-[165px] sm:min-h-[200px] p-4 text-base leading-relaxed relative">
+          <div id="output-placeholder" class="text-[var(--placeholder)] select-none text-sm sm:text-base">
+            輸入中文後，系統會先連網比對專有名詞與人名，並產出自然、符合英文文法的譯文。
+          </div>
+          <div id="output-loading" class="hidden space-y-2.5 py-1">
+            <div class="h-4 w-11/12 rounded shimmer"></div>
+            <div class="h-4 w-4/5 rounded shimmer"></div>
+            <div class="h-4 w-3/5 rounded shimmer"></div>
+          </div>
+          <div id="output-text" class="hidden whitespace-pre-wrap break-words text-[var(--foreground)]"></div>
+          <div id="entity-desc-box" class="hidden mt-3 p-2.5 rounded-lg bg-[var(--secondary)]/60 border border-[var(--border)] text-xs text-[var(--muted-foreground)] leading-relaxed"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-[var(--border)] bg-[var(--secondary)]/30 text-xs text-[var(--muted-foreground)]">
+          <span id="status-message">就緒</span>
+          <span id="latency-badge" class="hidden font-mono tabular-nums text-[var(--muted-foreground)]"></span>
+        </div>
+      </section>
+    </main>
+
+    <!-- Online Matched Terms Panel (Paragraph Mode) -->
+    <section id="matched-panel" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2 class="text-xs sm:text-sm font-semibold text-[var(--foreground)]">線上即時比對到的專有名詞與人名</h2>
+          <span id="matched-badge" class="px-2 py-0.5 rounded-full text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] tabular-nums">0</span>
+        </div>
+        <span class="text-xs text-[var(--muted-foreground)]">點擊詞條可切換啟用／停用，立即重新翻譯</span>
+      </div>
+      <div id="matched-list" class="flex flex-wrap gap-2"></div>
+    </section>
+
+    <!-- Online Candidate Comparison Panel (Single Term Mode) -->
+    <section id="candidates-panel" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-xs sm:text-sm font-semibold text-[var(--foreground)]">線上搜尋候選譯名（Wikidata / 維基百科）</h2>
+        <span class="text-xs text-[var(--muted-foreground)]">點擊任一候選即可套用為主譯文</span>
+      </div>
+      <div id="candidates-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+    </section>
+
+    <!-- Recent History -->
+    <section id="history-panel" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs sm:text-sm font-semibold text-[var(--foreground)]">最近翻譯紀錄</h2>
+        <button id="clear-history-btn" type="button" class="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+          清除紀錄
+        </button>
+      </div>
+      <div id="history-list" class="divide-y divide-[var(--border)]"></div>
+    </section>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="w-full max-w-lg bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border)]">
+        <h2 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">連網翻譯引擎設定</h2>
+        <button id="close-settings-btn" type="button" class="px-2.5 py-1 rounded-md text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] cursor-pointer">
+          關閉
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 text-xs sm:text-sm">
+        <div class="space-y-2">
+          <div class="font-medium text-[var(--foreground)]">翻譯引擎模式</div>
+          <select id="setting-provider" class="w-full px-3 py-2 rounded-lg text-sm bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)]">
+            <option value="free">免費高速模式（批次連網比對 + 雲端翻譯 + LanguageTool 文法檢查）</option>
+            <option value="gemini">Google Gemini API（母語級長文語境與文法，搭配線上比對）</option>
+            <option value="openai">OpenAI Compatible API（母語級長文語境與文法，搭配線上比對）</option>
+          </select>
+
+          <div id="ai-key-section" class="hidden space-y-2.5 pt-2">
+            <div>
+              <label for="setting-api-key" class="block text-xs text-[var(--muted-foreground)] mb-1">API Key（僅儲存在本機瀏覽器）</label>
+              <input id="setting-api-key" type="password" placeholder="貼上您的 API Key..." class="w-full px-3 py-2 rounded-lg text-base sm:text-sm bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)]" />
+            </div>
+            <div id="openai-model-row" class="hidden">
+              <label for="setting-model" class="block text-xs text-[var(--muted-foreground)] mb-1">模型名稱</label>
+              <input id="setting-model" type="text" value="gpt-4o-mini" class="w-full px-3 py-2 rounded-lg text-base sm:text-sm bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)]" />
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span id="cache-stats">線上比對快取：0 筆</span>
+          <button id="clear-cache-btn" type="button" class="text-[var(--error)] hover:underline cursor-pointer">
+            清除比對快取
+          </button>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-[var(--border)]">
+          <button id="save-settings-btn" type="button" class="px-4 py-2 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+            儲存設定
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Grammatical Stopwords Only (Zero Built-in Translation Dictionary)
+    // =========================================================================
+    const STOPWORDS = new Set([
+      '的', '了', '是', '在', '我', '有', '和', '與', '就', '不', '人', '都', '一', '一個', '上', '也', '很',
+      '到', '說', '要', '去', '你', '會', '著', '沒有', '看', '好', '自己', '這', '那', '把', '被', '從', '讓',
+      '給', '將', '對', '於', '為', '以', '及', '等', '之', '並', '並且', '或', '或者', '或是', '以及', '而',
+      '而且', '但', '但是', '然而', '因為', '所以', '如果', '雖然', '不過', '還是', '可以', '能夠', '應該',
+      '需要', '必須', '已經', '正在', '曾經', '將要', '這個', '那個', '這些', '那些', '我們', '你們', '他們',
+      '她們', '它們', '什麼', '怎麼', '為什麼', '如何', '哪裡', '時候', '地方', '東西', '事情', '問題',
+      '進行', '使用', '採用', '透過', '通過', '針對', '關於', '根據', '依照', '按照', '成為', '作為',
+      '宣布', '表示', '指出', '認為', '提出', '發現', '決定', '開始', '結束', '繼續', '完成', '提供',
+      '合作', '深化', '打造', '建立', '發展', '推動', '提升', '增加', '減少', '降低', '改善', '影響',
+      '面對', '展開', '暫緩', '結合', '利用', '包含', '包括', '屬於', '具有', '擁有', '出現', '發生',
+      '非常', '十分', '相當', '特別', '比較', '更加', '最', '更', '太', '真', '真的', '其實', '目前',
+      '現在', '今天', '昨天', '明天', '今年', '明年', '去年', '最近', '未來', '過去', '同時', '此外',
+      '另外', '因此', '總之', '首先', '其次', '最後', '一種', '新一代', '所需', '顯著', '大幅', '階段',
+      '壓力', '研究', '團隊', '論文', '方法', '技術', '政策', '調查', '系統', '模式', '結果', '內容',
+      '資料', '功能', '服務', '產品', '市場', '公司', '企業', '世界', '全球', '國家', '社會', '生活',
+      '工作', '時間', '空間', '過程', '方式', '部分', '主要', '重要', '相關', '不同', '相同', '一般',
+      '常見', '電影', '作品', '經典', '國際', '執導', '享譽', '錯誤', '錯誤率', '推論', '最新', '推出',
+      '希望', '計畫', '目標', '經驗', '學習', '知識', '文化', '歷史', '科學', '教育', '經濟', '環境'
+    ]);
+
+    const PRESETS = {
+      tech: '黃仁勳宣布輝達將與台積電深化合作，採用先進製程打造新一代大型語言模型所需的圖形處理器。',
+      ai: '這篇論文結合檢索增強生成與注意力機制，大幅降低大型語言模型在推論時的錯誤率。\n\n研究人員表示，這項突破將讓企業能以更低成本部署可靠的人工智慧應用。',
+      medical: '研究團隊利用基因編輯與信使核糖核酸，針對阿茲海默症展開新一階段的臨床試驗。',
+      culture: '宮崎駿執導的神隱少女與李安的臥虎藏龍，都是享譽國際的經典電影作品。',
+      single: '特斯拉'
+    };
+
+    // =========================================================================
+    // 2. Runtime Cache & State
+    // =========================================================================
+    const STORAGE_KEYS = {
+      history: 'online_trans_history_v3',
+      settings: 'online_trans_settings_v3',
+      theme: 'online_trans_theme_v1'
+    };
+
+    function loadJSON(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch { return fallback; }
+    }
+    function saveJSON(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    }
+
+    const onlineEntityCache = new Map();
+    let historyList = loadJSON(STORAGE_KEYS.history, []);
+    let settings = Object.assign(
+      { provider: 'free', apiKey: '', model: 'gpt-4o-mini' },
+      loadJSON(STORAGE_KEYS.settings, {})
+    );
+
+    let disabledTerms = new Set();
+    let currentMatchedTerms = [];
+    let lastTranslatedPlain = '';
+    let debounceTimer = null;
+    let activeRequestId = 0;
+
+    // Theme Init
+    (function initTheme() {
+      const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    })();
+
+    // =========================================================================
+    // 3. DOM Elements
+    // =========================================================================
+    const sourceInput = document.getElementById('source-input');
+    const onlineMatchToggle = document.getElementById('online-match-toggle');
+    const grammarCheckToggle = document.getElementById('grammar-check-toggle');
+    const translateNowBtn = document.getElementById('translate-now-btn');
+    const clearBtn = document.getElementById('clear-btn');
+    const charCount = document.getElementById('char-count');
+    const cacheIndicator = document.getElementById('cache-indicator');
+    const themeToggleBtn = document.getElementById('theme-toggle-btn');
+
+    const outputPlaceholder = document.getElementById('output-placeholder');
+    const outputLoading = document.getElementById('output-loading');
+    const outputText = document.getElementById('output-text');
+    const entityDescBox = document.getElementById('entity-desc-box');
+    const resultSourceTag = document.getElementById('result-source-tag');
+    const grammarBadge = document.getElementById('grammar-badge');
+    const statusMessage = document.getElementById('status-message');
+    const latencyBadge = document.getElementById('latency-badge');
+    const copyBtn = document.getElementById('copy-btn');
+    const speakBtn = document.getElementById('speak-btn');
+
+    const matchedPanel = document.getElementById('matched-panel');
+    const matchedBadge = document.getElementById('matched-badge');
+    const matchedList = document.getElementById('matched-list');
+
+    const candidatesPanel = document.getElementById('candidates-panel');
+    const candidatesList = document.getElementById('candidates-list');
+
+    const historyPanel = document.getElementById('history-panel');
+    const historyListEl = document.getElementById('history-list');
+    const clearHistoryBtn = document.getElementById('clear-history-btn');
+
+    const engineLabel = document.getElementById('engine-label');
+    const settingsModal = document.getElementById('settings-modal');
+    const openSettingsBtn = document.getElementById('open-settings-btn');
+    const closeSettingsBtn = document.getElementById('close-settings-btn');
+    const settingProvider = document.getElementById('setting-provider');
+    const aiKeySection = document.getElementById('ai-key-section');
+    const openaiModelRow = document.getElementById('openai-model-row');
+    const settingApiKey = document.getElementById('setting-api-key');
+    const settingModel = document.getElementById('setting-model');
+    const saveSettingsBtn = document.getElementById('save-settings-btn');
+    const cacheStats = document.getElementById('cache-stats');
+    const clearCacheBtn = document.getElementById('clear-cache-btn');
+
+    // =========================================================================
+    // 4. Smart Candidate Extraction & Proper-Noun Casing Normalization
+    // =========================================================================
+    const segmenter = (typeof Intl !== 'undefined' && Intl.Segmenter)
+      ? new Intl.Segmenter('zh-Hant', { granularity: 'word' })
+      : null;
+
+    function isChineseToken(str) {
+      return /[\u4e00-\u9fff]/.test(str);
+    }
+
+    function isShortSingleTerm(text) {
+      const trimmed = text.trim();
+      if (!trimmed || trimmed.length > 18) return false;
+      return !/[。！？，、；：,.!?;:\n\r]/.test(trimmed);
+    }
+
+    function isProperNounEntity(enTitle, desc = '') {
+      if (!enTitle) return false;
+      if (/^[A-Z0-9&-]{2,}$/.test(enTitle) || /[a-z][A-Z]/.test(enTitle)) return true;
+      if (/^[A-Z][a-z]+['’]s\b/.test(enTitle)) return true;
+      const words = enTitle.split(/\s+/);
+      if (words.length >= 2) {
+        const minor = new Set(['of', 'the', 'and', 'in', 'on', 'at', 'to', 'for', 'a', 'an', 'by', 'with', 'de', 'da', 'von', 'van']);
+        const hasLaterCapital = words.slice(1).some(w => !minor.has(w.toLowerCase()) && /^[A-Z]/.test(w));
+        if (hasLaterCapital) return true;
+      }
+      const d = (desc || '').toLowerCase();
+      if (/\b(born \d|business|executive|entrepreneur|scientist|physicist|mathematician|philosopher|director|actor|actress|singer|musician|writer|author|painter|politician|president|athlete|player|company|corporation|manufacturer|brand|organization|university|institute|city|country|capital|province|island|mountain|river|building|tower|film|movie|novel|book|anime|series|game|software|operating system)\b/.test(d)) {
+        return true;
+      }
+      return false;
+    }
+
+    function formatTermForSentence(term) {
+      if (isProperNounEntity(term.en, term.desc)) {
+        return term.en;
+      }
+      return term.en.charAt(0).toLowerCase() + term.en.slice(1);
+    }
+
+    function extractCandidates(text) {
+      const clauses = text.split(/[。！？，、；：「」『』（）()《》【】,.!?;:\s]+/).filter(Boolean);
+      const candidates = new Set();
+
+      for (const clause of clauses) {
+        if (!isChineseToken(clause)) continue;
+
+        let tokens = [];
+        if (segmenter) {
+          for (const seg of segmenter.segment(clause)) {
+            const w = seg.segment.trim();
+            if (w) tokens.push(w);
+          }
+        } else {
+          for (let len = 2; len <= Math.min(6, clause.length); len++) {
+            for (let i = 0; i <= clause.length - len; i++) {
+              const sub = clause.slice(i, i + len);
+              if (!STOPWORDS.has(sub)) candidates.add(sub);
+            }
+          }
+          continue;
+        }
+
+        for (let i = 0; i < tokens.length; i++) {
+          const w1 = tokens[i];
+          if (w1.length >= 2 && isChineseToken(w1) && !STOPWORDS.has(w1)) {
+            candidates.add(w1);
+          }
+          if (i + 1 < tokens.length) {
+            const w2 = tokens[i + 1];
+            const c2 = w1 + w2;
+            if (
+              c2.length >= 2 && c2.length <= 10 &&
+              isChineseToken(c2) &&
+              !STOPWORDS.has(w1) && !STOPWORDS.has(w2) && !STOPWORDS.has(c2)
+            ) {
+              candidates.add(c2);
+            }
+          }
+          if (i + 2 < tokens.length) {
+            const w2 = tokens[i + 1];
+            const w3 = tokens[i + 2];
+            const c3 = w1 + w2 + w3;
+            if (
+              c3.length >= 3 && c3.length <= 12 &&
+              isChineseToken(c3) &&
+              !STOPWORDS.has(w1) && !STOPWORDS.has(w3) && !STOPWORDS.has(c3)
+            ) {
+              candidates.add(c3);
+            }
+          }
+        }
+      }
+
+      return Array.from(candidates)
+        .sort((a, b) => b.length - a.length)
+        .slice(0, 48);
+    }
+
+    // =========================================================================
+    // 5. Online APIs (Batched Wikipedia + Wikidata + Translate + LanguageTool)
+    // =========================================================================
+    function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      return fetch(url, { ...options, signal: controller.signal })
+        .finally(() => clearTimeout(timer));
+    }
+
+    async function batchLookupWikipedia(candidates) {
+      const uncached = candidates.filter(c => !onlineEntityCache.has(c));
+      if (uncached.length > 0) {
+        const titlesParam = uncached.join('|');
+        const url =
+          `https://zh.wikipedia.org/w/api.php?action=query` +
+          `&titles=${encodeURIComponent(titlesParam)}` +
+          `&redirects=1&converttitles=1` +
+          `&prop=langlinks|description` +
+          `&lllang=en&lllimit=500&format=json&origin=*`;
+
+        const res = await fetchWithTimeout(url, {}, 4500);
+        if (!res.ok) throw new Error('Wiki HTTP ' + res.status);
+        const data = await res.json();
+        const q = data?.query || {};
+
+        const normMap = new Map((q.normalized || []).map(x => [x.from, x.to]));
+        const convMap = new Map((q.converted || []).map(x => [x.from, x.to]));
+        const redirMap = new Map((q.redirects || []).map(x => [x.from, x.to]));
+
+        const pageByTitle = new Map();
+        for (const page of Object.values(q.pages || {})) {
+          if (page.missing === undefined && page.langlinks && page.langlinks[0]) {
+            const rawEn = page.langlinks[0]['*'];
+            const cleanEn = rawEn.replace(/\s*\([^)]*\)\s*$/, '').trim();
+            if (
+              cleanEn &&
+              !/^List of /i.test(cleanEn) &&
+              !/disambiguation/i.test(rawEn) &&
+              !/disambiguation/i.test(page.description || '')
+            ) {
+              pageByTitle.set(page.title, {
+                en: cleanEn,
+                rawEn,
+                zhTitle: page.title,
+                desc: page.description || '',
+                source: 'Wikipedia'
+              });
+            }
+          }
+        }
+
+        for (const cand of uncached) {
+          let cur = cand;
+          if (normMap.has(cur)) cur = normMap.get(cur);
+          if (convMap.has(cur)) cur = convMap.get(cur);
+          for (let hop = 0; hop < 3 && redirMap.has(cur); hop++) {
+            cur = redirMap.get(cur);
+          }
+          const hit = pageByTitle.get(cur) || null;
+          onlineEntityCache.set(cand, hit);
+        }
+      }
+
+      const hits = [];
+      for (const cand of candidates) {
+        const hit = onlineEntityCache.get(cand);
+        if (hit) hits.push({ zh: cand, ...hit });
+      }
+      return hits;
+    }
+
+    async function searchWikidataEntities(term) {
+      const url =
+        `https://www.wikidata.org/w/api.php?action=wbsearchentities` +
+        `&search=${encodeURIComponent(term)}&language=zh&uselang=en&limit=6&format=json&origin=*`;
+      const res = await fetchWithTimeout(url, {}, 4000);
+      if (!res.ok) throw new Error('Wikidata HTTP ' + res.status);
+      const data = await res.json();
+      const results = (data?.search || [])
+        .filter(item => item.label && !/^Q\d+$/.test(item.label) && !/disambiguation/i.test(item.description || ''))
+        .map(item => ({
+          zh: term,
+          en: item.label.trim(),
+          desc: item.description || '',
+          source: 'Wikidata'
+        }));
+      const seen = new Set();
+      return results.filter(r => {
+        const k = r.en.toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    }
+
+    async function lookupWikipediaSingle(term) {
+      const url =
+        `https://zh.wikipedia.org/w/api.php?action=query` +
+        `&titles=${encodeURIComponent(term)}&redirects=1&converttitles=1` +
+        `&prop=langlinks|extracts|description&exintro=1&explaintext=1&exsentences=1` +
+        `&lllang=en&format=json&origin=*`;
+      const res = await fetchWithTimeout(url, {}, 4000);
+      if (!res.ok) throw new Error('Wiki single HTTP ' + res.status);
+      const data = await res.json();
+      const pages = data?.query?.pages;
+      if (!pages) return null;
+      const page = Object.values(pages)[0];
+      if (!page || page.missing !== undefined || !page.langlinks?.[0]) return null;
+      const rawEn = page.langlinks[0]['*'];
+      const cleanEn = rawEn.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      return {
+        zh: term,
+        en: cleanEn,
+        desc: page.description || '',
+        extract: page.extract || '',
+        source: 'Wikipedia'
+      };
+    }
+
+    function selectNonOverlappingTerms(text, hits) {
+      const sorted = [...hits].sort((a, b) => b.zh.length - a.zh.length);
+      const occupied = new Array(text.length).fill(false);
+      const selected = [];
+
+      for (const item of sorted) {
+        let idx = 0;
+        let matched = false;
+        while ((idx = text.indexOf(item.zh, idx)) !== -1) {
+          const end = idx + item.zh.length;
+          let overlap = false;
+          for (let i = idx; i < end; i++) {
+            if (occupied[i]) { overlap = true; break; }
+          }
+          if (!overlap) {
+            for (let i = idx; i < end; i++) occupied[i] = true;
+            matched = true;
+          }
+          idx = end;
+        }
+        if (matched) selected.push(item);
+      }
+      return selected;
+    }
+
+    function applyTermsToText(text, terms) {
+      if (!terms.length) return text;
+      const sorted = [...terms].sort((a, b) => b.zh.length - a.zh.length);
+      let out = text;
+      for (const t of sorted) {
+        const escaped = t.zh.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const inlineEn = formatTermForSentence(t);
+        out = out.replace(new RegExp(escaped, 'g'), inlineEn);
+      }
+      return out;
+    }
+
+    // =========================================================================
+    // 6. Local English Grammar Polisher + Online LanguageTool Pass
+    // =========================================================================
+    function polishEnglishGrammar(text) {
+      if (!text) return '';
+      const paragraphs = text.split(/\n+/);
+      const polished = paragraphs.map(p => {
+        let s = p.trim();
+        if (!s) return '';
+        s = s.replace(/\s+([,.;:!?)\]])/g, '$1');
+        s = s.replace(/([(\[])\s+/g, '$1');
+        s = s.replace(/([,.;:!?])([A-Za-z])/g, '$1 $2');
+        s = s.replace(/\s{2,}/g, ' ');
+
+        s = s.replace(/\b(a)\s+([aeiouAEIOU][a-zA-Z]*)\b/g, (m, art, word) => {
+          const lw = word.toLowerCase();
+          if (/^(uni|use|usa|eu|one|once|utop|uk)/.test(lw)) return m;
+          return `${art === 'A' ? 'An' : 'an'} ${word}`;
+        });
+        s = s.replace(/\b(A)\s+([aeiouAEIOU][a-zA-Z]*)\b/g, (m, art, word) => {
+          const lw = word.toLowerCase();
+          if (/^(uni|use|usa|eu|one|once|utop|uk)/.test(lw)) return m;
+          return `An ${word}`;
+        });
+
+        s = s.replace(/^([a-z])(?![A-Z])/, (_, ch) => ch.toUpperCase());
+        s = s.replace(/([.!?]\s+)([a-z])(?![A-Z])/g, (_, sep, ch) => sep + ch.toUpperCase());
+        return s;
+      });
+      return polished.filter(Boolean).join('\n\n');
+    }
+
+    async function checkAndFixGrammarOnline(englishText) {
+      const body = new URLSearchParams({
+        text: englishText,
+        language: 'en-US',
+        disabledCategories: 'TYPOS,CASING'
+      });
+      const res = await fetchWithTimeout('https://api.languagetool.org/v2/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      }, 4500);
+      if (!res.ok) throw new Error('LanguageTool HTTP ' + res.status);
+      const data = await res.json();
+      const matches = (data?.matches || []).filter(m =>
+        m.replacements &&
+        m.replacements.length > 0 &&
+        m.rule?.issueType !== 'misspelling' &&
+        !/(MORFOLOGIK|SPELL)/i.test(m.rule?.id || '')
+      );
+
+      if (!matches.length) {
+        return { text: englishText, fixCount: 0 };
+      }
+
+      const sorted = [...matches].sort((a, b) => b.offset - a.offset);
+      let corrected = englishText;
+      let lastAppliedOffset = Infinity;
+      let fixCount = 0;
+
+      for (const m of sorted) {
+        const end = m.offset + m.length;
+        if (end <= lastAppliedOffset) {
+          const replacement = m.replacements[0].value;
+          corrected = corrected.slice(0, m.offset) + replacement + corrected.slice(end);
+          lastAppliedOffset = m.offset;
+          fixCount++;
+        }
+      }
+      return { text: polishEnglishGrammar(corrected), fixCount };
+    }
+
+    async function translateWithGoogle(text) {
+      const paragraphs = text.split(/\n+/).map(p => p.trim()).filter(Boolean);
+      const results = await Promise.all(paragraphs.map(async (para) => {
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-TW&tl=en&dt=t&q=${encodeURIComponent(para)}`;
+        const res = await fetchWithTimeout(url, {}, 4500);
+        if (!res.ok) throw new Error('Google HTTP ' + res.status);
+        const data = await res.json();
+        if (!Array.isArray(data) || !Array.isArray(data[0])) throw new Error('Invalid format');
+        return data[0].map(seg => seg[0] || '').join('').trim();
+      }));
+      return results.join('\n\n');
+    }
+
+    async function translateWithMyMemory(text) {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=zh-TW|en`;
+      const res = await fetchWithTimeout(url, {}, 4500);
+      if (!res.ok) throw new Error('MyMemory HTTP ' + res.status);
+      const data = await res.json();
+      const t = data?.responseData?.translatedText;
+      if (!t) throw new Error('Empty response');
+      return t.trim();
+    }
+
+    async function translateWithAI(text, activeTerms) {
+      const termHint = activeTerms.length
+        ? `\nVerified online proper nouns / technical terms to use accurately:\n${activeTerms.map(t => `- ${t.zh} => ${t.en}`).join('\n')}`
+        : '';
+      const systemPrompt =
+        'You are an expert Chinese-to-English translator and native English editor. ' +
+        'Translate the Chinese text into natural, idiomatic, grammatically flawless English. ' +
+        'Never literally translate people\'s names, brands, or technical terms; use their established English equivalents and adjust articles, plurals, and verb tenses naturally so every sentence reads smoothly. ' +
+        'Preserve paragraph breaks. Return ONLY the English translation.' +
+        termHint;
+
+      if (settings.provider === 'gemini') {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
+        const res = await fetchWithTimeout(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ parts: [{ text }] }],
+            generationConfig: { temperature: 0.2 }
+          })
+        }, 8000);
+        if (!res.ok) throw new Error('Gemini HTTP ' + res.status);
+        const data = await res.json();
+        return data.candidates[0].content.parts[0].text.trim();
+      }
+
+      if (settings.provider === 'openai') {
+        const res = await fetchWithTimeout('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${settings.apiKey}`
+          },
+          body: JSON.stringify({
+            model: settings.model || 'gpt-4o-mini',
+            temperature: 0.2,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: text }
+            ]
+          })
+        }, 8000);
+        if (!res.ok) throw new Error('OpenAI HTTP ' + res.status);
+        const data = await res.json();
+        return data.choices[0].message.content.trim();
+      }
+      throw new Error('Unknown AI provider');
+    }
+
+    async function cloudTranslate(text, activeTerms) {
+      if ((settings.provider === 'gemini' || settings.provider === 'openai') && settings.apiKey) {
+        try {
+          const out = await translateWithAI(text, activeTerms);
+          return {
+            text: polishEnglishGrammar(out),
+            tag: settings.provider === 'gemini' ? 'Gemini AI + 線上比對' : 'OpenAI + 線上比對',
+            isAI: true
+          };
+        } catch {}
+      }
+      const prepared = applyTermsToText(text, activeTerms);
+      try {
+        const out = await translateWithGoogle(prepared);
+        return {
+          text: polishEnglishGrammar(out),
+          tag: activeTerms.length ? `即時翻譯 · 鎖定 ${activeTerms.length} 個線上詞條` : '即時雲端翻譯',
+          isAI: false
+        };
+      } catch {
+        const out = await translateWithMyMemory(prepared);
+        return {
+          text: polishEnglishGrammar(out),
+          tag: activeTerms.length ? `備援翻譯 · 鎖定 ${activeTerms.length} 個線上詞條` : '備援雲端翻譯',
+          isAI: false
+        };
+      }
+    }
+
+    // =========================================================================
+    // 7. Main Fast Translation & Grammar Pipeline
+    // =========================================================================
+    async function runTranslation(saveToHistory = false, keepToggles = false) {
+      const rawText = sourceInput.value.trim();
+      const requestId = ++activeRequestId;
+      const startTime = performance.now();
+
+      if (!rawText) {
+        resetOutput();
+        return;
+      }
+
+      if (!keepToggles) {
+        disabledTerms = new Set();
+      }
+
+      const enableOnlineMatch = onlineMatchToggle.checked;
+      const enableGrammarCheck = grammarCheckToggle.checked;
+      setLoading(true);
+      candidatesPanel.classList.add('hidden');
+      entityDescBox.classList.add('hidden');
+      entityDescBox.textContent = '';
+      grammarBadge.classList.add('hidden');
+
+      // --- PATH A: Short Single Term ---
+      if (enableOnlineMatch && isShortSingleTerm(rawText)) {
+        statusMessage.textContent = '正在並行連網搜尋維基百科與 Wikidata...';
+        matchedPanel.classList.add('hidden');
+
+        const [wikiRes, wdRes, mtRes] = await Promise.allSettled([
+          lookupWikipediaSingle(rawText),
+          searchWikidataEntities(rawText),
+          translateWithGoogle(rawText).catch(() => translateWithMyMemory(rawText))
+        ]);
+        if (requestId !== activeRequestId) return;
+
+        const wikiHit = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
+        const wdHits = wdRes.status === 'fulfilled' ? wdRes.value : [];
+        const mtOut = mtRes.status === 'fulfilled' ? mtRes.value : null;
+
+        const allCandidates = [];
+        const seenEn = new Set();
+        if (wikiHit && wikiHit.en) {
+          seenEn.add(wikiHit.en.toLowerCase());
+          allCandidates.push(wikiHit);
+        }
+        for (const item of wdHits) {
+          const k = item.en.toLowerCase();
+          if (!seenEn.has(k)) {
+            seenEn.add(k);
+            allCandidates.push(item);
+          }
+        }
+
+        const elapsed = Math.round(performance.now() - startTime);
+
+        if (allCandidates.length > 0) {
+          const best = allCandidates[0];
+          currentMatchedTerms = [best];
+          showResult(best.en, [best], `線上比對（${best.source}）`, elapsed);
+          if (best.extract || best.desc) {
+            entityDescBox.textContent = best.extract || `${best.en} — ${best.desc}`;
+            entityDescBox.classList.remove('hidden');
+          }
+          if (mtOut && !seenEn.has(mtOut.toLowerCase())) {
+            allCandidates.push({ zh: rawText, en: mtOut, desc: '一般語意翻譯', source: '雲端翻譯' });
+          }
+          if (allCandidates.length > 1) {
+            renderCandidates(allCandidates, best.en);
+          }
+          if (saveToHistory) addHistory(rawText, best.en, 1);
+          updateCacheIndicator();
+          return;
+        }
+
+        if (mtOut) {
+          currentMatchedTerms = [];
+          showResult(polishEnglishGrammar(mtOut), [], '即時雲端翻譯', elapsed);
+          if (saveToHistory) addHistory(rawText, mtOut, 0);
+          return;
+        }
+
+        showNetworkError();
+        return;
+      }
+
+      // --- PATH B: Sentence / Article ---
+      let matchedTerms = [];
+      if (enableOnlineMatch) {
+        statusMessage.textContent = '正在連網批次比對專有名詞...';
+        const candidates = extractCandidates(rawText);
+        if (candidates.length > 0) {
+          try {
+            const hits = await batchLookupWikipedia(candidates);
+            if (requestId !== activeRequestId) return;
+            matchedTerms = selectNonOverlappingTerms(rawText, hits);
+          } catch {
+            matchedTerms = [];
+          }
+        }
+      }
+
+      currentMatchedTerms = matchedTerms;
+      const activeTerms = matchedTerms.filter(t => !disabledTerms.has(t.zh));
+      renderMatchedTerms(matchedTerms);
+      updateCacheIndicator();
+
+      statusMessage.textContent = activeTerms.length
+        ? `已比對 ${activeTerms.length} 個專有名詞，正在產出符合文法的英文譯文...`
+        : '正在翻譯...';
+
+      try {
+        const result = await cloudTranslate(rawText, activeTerms);
+        if (requestId !== activeRequestId) return;
+        const elapsed = Math.round(performance.now() - startTime);
+        showResult(result.text, activeTerms, result.tag, elapsed);
+
+        if (enableGrammarCheck && !result.isAI) {
+          grammarBadge.textContent = '文法檢查中...';
+          grammarBadge.classList.remove('hidden');
+          try {
+            const checked = await checkAndFixGrammarOnline(result.text);
+            if (requestId !== activeRequestId) return;
+            if (checked.fixCount > 0) {
+              const totalElapsed = Math.round(performance.now() - startTime);
+              showResult(checked.text, activeTerms, result.tag, totalElapsed);
+              grammarBadge.textContent = `✓ 文法已修正 ${checked.fixCount} 處`;
+            } else {
+              grammarBadge.textContent = '✓ 文法正確';
+            }
+            grammarBadge.classList.remove('hidden');
+            if (saveToHistory) addHistory(rawText, checked.text, activeTerms.length);
+            return;
+          } catch {
+            if (requestId !== activeRequestId) return;
+            grammarBadge.textContent = '✓ 已套用文法潤飾';
+            grammarBadge.classList.remove('hidden');
+          }
+        } else if (result.isAI) {
+          grammarBadge.textContent = '✓ AI 母語文法';
+          grammarBadge.classList.remove('hidden');
+        }
+
+        if (saveToHistory) addHistory(rawText, result.text, activeTerms.length);
+      } catch {
+        if (requestId !== activeRequestId) return;
+        showNetworkError();
+      }
+    }
+
+    // =========================================================================
+    // 8. UI Rendering
+    // =========================================================================
+    function escapeHTML(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderHighlightedEnglish(plainText, activeTerms) {
+      let html = escapeHTML(plainText);
+      if (!activeTerms || !activeTerms.length) return html;
+
+      const sorted = [...activeTerms].sort((a, b) => b.en.length - a.en.length);
+      const tokens = [];
+
+      for (const term of sorted) {
+        const escapedEn = escapeHTML(term.en).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(`(${escapedEn}(?:s|es)?)`, 'gi');
+        html = html.replace(regex, (match) => {
+          const token = `@@T_${tokens.length}@@`;
+          const tip = term.desc ? `${term.zh}（${term.desc}）` : `${term.zh}（${term.source}）`;
+          tokens.push(`<span class="term-highlight" title="${escapeHTML(tip)}">${match}</span>`);
+          return token;
+        });
+      }
+
+      tokens.forEach((markup, idx) => {
+        html = html.replace(`@@T_${idx}@@`, markup);
+      });
+      return html;
+    }
+
+    function setLoading(isLoading) {
+      if (isLoading) {
+        outputPlaceholder.classList.add('hidden');
+        outputText.classList.add('hidden');
+        outputLoading.classList.remove('hidden');
+        latencyBadge.classList.add('hidden');
+      } else {
+        outputLoading.classList.add('hidden');
+      }
+    }
+
+    function resetOutput() {
+      lastTranslatedPlain = '';
+      currentMatchedTerms = [];
+      disabledTerms = new Set();
+      outputPlaceholder.classList.remove('hidden');
+      outputLoading.classList.add('hidden');
+      outputText.classList.add('hidden');
+      outputText.textContent = '';
+      entityDescBox.classList.add('hidden');
+      resultSourceTag.classList.add('hidden');
+      grammarBadge.classList.add('hidden');
+      matchedPanel.classList.add('hidden');
+      candidatesPanel.classList.add('hidden');
+      latencyBadge.classList.add('hidden');
+      copyBtn.disabled = true;
+      speakBtn.disabled = true;
+      statusMessage.textContent = '就緒';
+    }
+
+    function showResult(plainEnglish, activeTerms, sourceTag, elapsedMs) {
+      setLoading(false);
+      lastTranslatedPlain = plainEnglish;
+
+      outputPlaceholder.classList.add('hidden');
+      outputText.classList.remove('hidden');
+      outputText.innerHTML = renderHighlightedEnglish(plainEnglish, activeTerms);
+
+      resultSourceTag.textContent = sourceTag;
+      resultSourceTag.classList.remove('hidden');
+
+      copyBtn.disabled = false;
+      speakBtn.disabled = !('speechSynthesis' in window);
+
+      statusMessage.textContent = activeTerms.length
+        ? `翻譯完成 · 線上鎖定 ${activeTerms.length} 個專有名詞`
+        : '翻譯完成';
+
+      if (typeof elapsedMs === 'number') {
+        latencyBadge.textContent = `${elapsedMs} ms`;
+        latencyBadge.classList.remove('hidden');
+      }
+    }
+
+    function showNetworkError() {
+      setLoading(false);
+      outputPlaceholder.classList.add('hidden');
+      outputText.classList.remove('hidden');
+      outputText.textContent = '無法連線至外部搜尋與翻譯服務，請確認網路連線正常後再試一次。';
+      resultSourceTag.textContent = '連線失敗';
+      resultSourceTag.classList.remove('hidden');
+      statusMessage.textContent = '連網失敗';
+    }
+
+    function renderMatchedTerms(terms) {
+      if (!terms.length) {
+        matchedPanel.classList.add('hidden');
+        return;
+      }
+      matchedPanel.classList.remove('hidden');
+      matchedBadge.textContent = String(terms.length);
+      matchedList.innerHTML = '';
+
+      for (const t of terms) {
+        const isDisabled = disabledTerms.has(t.zh);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.title = t.desc ? `${t.desc}（點擊切換是否鎖定此詞）` : '點擊切換是否鎖定此詞';
+        btn.className = isDisabled
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs bg-[var(--background)] border border-[var(--border)] opacity-50 line-through transition-all cursor-pointer'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] transition-all cursor-pointer';
+
+        btn.innerHTML = `
+          <span class="font-medium text-[var(--foreground)]">${escapeHTML(t.zh)}</span>
+          <span class="text-[var(--muted-foreground)]">→</span>
+          <span class="font-medium text-[var(--primary)]">${escapeHTML(t.en)}</span>
+          <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted-foreground)] text-xs">${escapeHTML(t.source)}</span>
+        `;
+        btn.addEventListener('click', () => {
+          if (disabledTerms.has(t.zh)) disabledTerms.delete(t.zh);
+          else disabledTerms.add(t.zh);
+          runTranslation(false, true);
+        });
+        matchedList.appendChild(btn);
+      }
+    }
+
+    function renderCandidates(candidates, activeEn) {
+      candidatesPanel.classList.remove('hidden');
+      candidatesList.innerHTML = '';
+
+      for (const c of candidates) {
+        const isSelected = c.en === activeEn;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = isSelected
+          ? 'text-left p-2.5 rounded-lg border border-[var(--primary)] bg-[var(--primary)]/10 transition-colors cursor-pointer'
+          : 'text-left p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] transition-colors cursor-pointer';
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs sm:text-sm font-semibold text-[var(--foreground)]">${escapeHTML(c.en)}</span>
+            <span class="shrink-0 text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted-foreground)]">${escapeHTML(c.source)}</span>
+          </div>
+          ${c.desc ? `<div class="text-xs text-[var(--muted-foreground)] mt-1">${escapeHTML(c.desc)}</div>` : ''}
+        `;
+        card.addEventListener('click', () => {
+          showResult(c.en, [c], `已選取（${c.source}）`);
+          if (c.extract || c.desc) {
+            entityDescBox.textContent = c.extract || `${c.en} — ${c.desc}`;
+            entityDescBox.classList.remove('hidden');
+          } else {
+            entityDescBox.classList.add('hidden');
+          }
+          renderCandidates(candidates, c.en);
+        });
+        candidatesList.appendChild(card);
+      }
+    }
+
+    function updateCacheIndicator() {
+      const count = onlineEntityCache.size;
+      if (count > 0) {
+        cacheIndicator.textContent = `已快取 ${count} 詞`;
+        cacheIndicator.classList.remove('hidden');
+      } else {
+        cacheIndicator.classList.add('hidden');
+      }
+      cacheStats.textContent = `線上比對快取：${count} 筆`;
+    }
+
+    // =========================================================================
+    // 9. History & Settings
+    // =========================================================================
+    function addHistory(zh, en, termCount) {
+      if (historyList.length && historyList[0].zh === zh && historyList[0].en === en) return;
+      historyList.unshift({ zh, en, termCount, ts: Date.now() });
+      historyList = historyList.slice(0, 12);
+      saveJSON(STORAGE_KEYS.history, historyList);
+      renderHistory();
+    }
+
+    function renderHistory() {
+      if (!historyList.length) {
+        historyPanel.classList.add('hidden');
+        return;
+      }
+      historyPanel.classList.remove('hidden');
+      historyListEl.innerHTML = '';
+
+      historyList.forEach(item => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'w-full text-left py-2.5 px-1 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 hover:bg-[var(--secondary)]/40 rounded-md transition-colors cursor-pointer';
+        row.innerHTML = `
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="text-xs font-medium text-[var(--foreground)] truncate">${escapeHTML(item.zh)}</div>
+            <div class="text-xs text-[var(--muted-foreground)] truncate">${escapeHTML(item.en)}</div>
+          </div>
+          ${item.termCount ? `<span class="shrink-0 self-start sm:self-center text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--muted-foreground)]">線上比對 ${item.termCount} 詞</span>` : ''}
+        `;
+        row.addEventListener('click', () => {
+          sourceInput.value = item.zh;
+          charCount.textContent = `${sourceInput.value.length} 字`;
+          runTranslation(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        historyListEl.appendChild(row);
+      });
+    }
+
+    function syncEngineBadge() {
+      if (settings.provider === 'gemini' && settings.apiKey) {
+        engineLabel.textContent = 'Gemini AI + 線上比對';
+      } else if (settings.provider === 'openai' && settings.apiKey) {
+        engineLabel.textContent = 'OpenAI + 線上比對';
+      } else {
+        engineLabel.textContent = '連網比對 + 文法優化';
+      }
+    }
+
+    function syncSettingsVisibility() {
+      const p = settingProvider.value;
+      aiKeySection.classList.toggle('hidden', p === 'free');
+      openaiModelRow.classList.toggle('hidden', p !== 'openai');
+    }
+
+    // =========================================================================
+    // 10. Event Listeners
+    // =========================================================================
+    themeToggleBtn.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme');
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark = current === 'dark' || (!current && prefersDark);
+      const next = isDark ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem(STORAGE_KEYS.theme, next); } catch {}
+    });
+
+    sourceInput.addEventListener('input', () => {
+      charCount.textContent = `${sourceInput.value.length} 字`;
+      clearTimeout(debounceTimer);
+      if (!sourceInput.value.trim()) {
+        resetOutput();
+        return;
+      }
+      debounceTimer = setTimeout(() => runTranslation(false), 260);
+    });
+
+    sourceInput.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(debounceTimer);
+        runTranslation(true);
+      }
+    });
+
+    translateNowBtn.addEventListener('click', () => {
+      clearTimeout(debounceTimer);
+      runTranslation(true);
+    });
+
+    onlineMatchToggle.addEventListener('change', () => {
+      if (sourceInput.value.trim()) runTranslation(false);
+    });
+
+    grammarCheckToggle.addEventListener('change', () => {
+      if (sourceInput.value.trim()) runTranslation(false, true);
+    });
+
+    clearBtn.addEventListener('click', () => {
+      sourceInput.value = '';
+      charCount.textContent = '0 字';
+      resetOutput();
+      sourceInput.focus();
+    });
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-preset');
+        if (PRESETS[key]) {
+          sourceInput.value = PRESETS[key];
+          charCount.textContent = `${sourceInput.value.length} 字`;
+          runTranslation(true);
+        }
+      });
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      if (!lastTranslatedPlain) return;
+      try {
+        await navigator.clipboard.writeText(lastTranslatedPlain);
+        const orig = copyBtn.textContent;
+        copyBtn.textContent = '已複製';
+        setTimeout(() => { copyBtn.textContent = orig; }, 1400);
+      } catch {
+        statusMessage.textContent = '複製失敗，請手動選取文字';
+      }
+    });
+
+    speakBtn.addEventListener('click', () => {
+      if (!lastTranslatedPlain || !('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(lastTranslatedPlain);
+      u.lang = 'en-US';
+      u.rate = 0.98;
+      window.speechSynthesis.speak(u);
+    });
+
+    clearHistoryBtn.addEventListener('click', () => {
+      historyList = [];
+      saveJSON(STORAGE_KEYS.history, historyList);
+      renderHistory();
+    });
+
+    openSettingsBtn.addEventListener('click', () => {
+      settingProvider.value = settings.provider;
+      settingApiKey.value = settings.apiKey || '';
+      settingModel.value = settings.model || 'gpt-4o-mini';
+      syncSettingsVisibility();
+      updateCacheIndicator();
+      settingsModal.classList.remove('hidden');
+    });
+    closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
+    settingsModal.addEventListener('click', (e) => {
+      if (e.target === settingsModal) settingsModal.classList.add('hidden');
+    });
+    settingProvider.addEventListener('change', syncSettingsVisibility);
+
+    clearCacheBtn.addEventListener('click', () => {
+      onlineEntityCache.clear();
+      updateCacheIndicator();
+    });
+
+    saveSettingsBtn.addEventListener('click', () => {
+      settings = {
+        provider: settingProvider.value,
+        apiKey: settingApiKey.value.trim(),
+        model: settingModel.value.trim() || 'gpt-4o-mini'
+      };
+      saveJSON(STORAGE_KEYS.settings, settings);
+      syncEngineBadge();
+      settingsModal.classList.add('hidden');
+      if (sourceInput.value.trim()) runTranslation(false);
+    });
+
+    // Init
+    syncEngineBadge();
+    renderHistory();
+  </script>
+</body>
+</html>
